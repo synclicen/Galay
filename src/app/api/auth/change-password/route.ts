@@ -4,7 +4,7 @@ import {
   getCurrentUser,
   hashPassword,
   logAction,
-  verifyPassword,
+  verifyPasswordAny,
 } from "@/lib/galay/auth";
 
 export async function POST(req: NextRequest) {
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     if (!fullUser) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-    const ok = await verifyPassword(currentPassword, fullUser.passwordHash);
+    const ok = await verifyPasswordAny(currentPassword, fullUser.passwordHash);
     if (!ok) {
       return NextResponse.json(
         { error: "Password lama salah" },

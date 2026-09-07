@@ -4,15 +4,20 @@ main = ".open-next/worker.js"
 compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
 
+# D1 database binding (accessible via env.DB in the Worker)
+[[d1_databases]]
+binding = "DB"
+database_name = "galay-db"
+database_id = "8a4b8a68-fd7b-4f37-8ff2-a2a8c9d27027"
+
+# Static assets served by Workers
 [assets]
 directory = ".open-next/assets"
 binding = "ASSETS"
 
 [vars]
 NODE_ENV = "production"
-
-# Use D1 (Cloudflare's SQLite) for production database
-[[d1_databases]]
-binding = "DB"
-database_name = "galay-db"
-database_id = "local"
+PRISMA_CLIENT_ENGINE_TYPE = "binary"
+PRISMA_SKIP_POSTINSTALL_GENERATE = "true"
+# Use edge/WASM query engine in Workers (not native binary)
+PRISMA_QUERY_ENGINE_TYPE = "wasm"

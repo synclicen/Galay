@@ -4,7 +4,7 @@ import {
   clearSessionCookie,
   logAction,
   setSessionCookie,
-  verifyPassword,
+  verifyPasswordAny,
 } from "@/lib/galay/auth";
 import { SECURITY_POLICY } from "@/lib/galay/constants";
 
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
         { status: 423 }
       );
     }
-    const ok = await verifyPassword(password, user.passwordHash);
+    const ok = await verifyPasswordAny(password, user.passwordHash);
     if (!ok) {
       const failedLogins = user.failedLogins + 1;
       const shouldLock =

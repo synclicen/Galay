@@ -1,13 +1,17 @@
 // Galay Prisma Schema
 // Sistem auto-edit video: 15 cut, multi-platform, branded overlay, free music library.
+// Compatible with both local SQLite (dev) and Cloudflare D1 (production).
+//
+// Note: Prisma 7+ removed `url` from datasource. Connection is now via adapter
+// passed to PrismaClient constructor (see src/lib/db.ts).
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
 }
 
 // ============ USERS & ACCESS ============

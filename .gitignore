@@ -13,6 +13,9 @@ coverage/
 
 # Next.js
 .next/
+.open-next/
+.vercel/
+.wrangler/
 out/
 build/
 dist/
@@ -79,5 +82,8 @@ temp/
 # Project-local artifacts
 rendered/
 downloads/
+download/
 agent-ctx/
+patches/
+*.png
 scripts/update-cf-secret.ts

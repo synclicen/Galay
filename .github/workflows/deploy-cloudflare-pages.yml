@@ -1,4 +1,4 @@
-name: Deploy to Cloudflare Pages
+name: Deploy to Cloudflare Workers
 
 on:
   push:
@@ -10,9 +10,9 @@ permissions:
   deployments: write
 
 jobs:
-  build-and-deploy:
+  deploy:
     runs-on: ubuntu-latest
-    name: Build & Deploy
+    name: Build & Deploy to Cloudflare Workers + D1
 
     steps:
       - name: Checkout
@@ -33,7 +33,7 @@ jobs:
 
       - name: Create production .env
         run: |
-          echo "DATABASE_URL=${{ secrets.DATABASE_URL }}" > .env
+          echo "DATABASE_URL=file:./db/galay-prod.db" > .env
           echo "GALAY_SESSION_SECRET=${{ secrets.GALAY_SESSION_SECRET }}" >> .env
           echo "NODE_ENV=production" >> .env
 
@@ -43,115 +43,24 @@ jobs:
           NEXT_TELEMETRY_DISABLED: 1
         continue-on-error: false
 
-      - name: Verify build output
-        run: |
-          echo "✅ Build artifacts:"
-          ls -la .next/ | head -10
-          echo ""
-          echo "Standalone dir:"
-          ls .next/standalone/ 2>/dev/null | head -5 || echo "(not found)"
+      - name: Build for Cloudflare Workers (OpenNext)
+        run: bunx opennextjs-cloudflare build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
 
-      - name: Prepare Pages deployment bundle
-        run: |
-          # Cloudflare Pages can serve Next.js standalone output by deploying
-          # the standalone server.js as a Pages Function with nodejs_compat.
-          # We assemble the bundle: standalone + static + public.
-          mkdir -p pages-bundle
-          cp -r .next/standalone/. pages-bundle/
-          mkdir -p pages-bundle/.next
-          cp -r .next/static pages-bundle/.next/static
-          if [ -d public ]; then cp -r public pages-bundle/; fi
-          # Cloudflare Pages needs an _worker.js for advanced routing.
-          # Since Next.js standalone already has server.js, we wrap it.
-          cat > pages-bundle/_worker.js <<'WORKER_EOF'
-          // Cloudflare Pages entry: defer to Next.js standalone server
-          // Note: This requires Pages Functions (nodejs_compat enabled).
-          export default {
-            async fetch(request, env, ctx) {
-              // For now, return a friendly status page indicating that
-              // Galay needs Node.js runtime which Pages doesn't fully support.
-              // Production deployment should use Cloudflare Workers or Vercel.
-              const url = new URL(request.url);
-              if (url.pathname === '/' || url.pathname === '/index.html') {
-                return new Response(
-                  '<!DOCTYPE html><html><head><title>Galay — Deployed</title>' +
-                  '<style>body{font-family:system-ui;background:linear-gradient(135deg,#2a0a4a,#4a1a6a);color:#fff;padding:40px;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center}' +
-                  '.card{background:rgba(255,255,255,0.05);padding:40px;border-radius:16px;max-width:600px;border:1px solid rgba(255,255,255,0.1)}' +
-                  'h1{background:linear-gradient(90deg,#a855f7,#eab308,#c0c0c0);-webkit-background-clip:text;background-clip:text;color:transparent;margin:0 0 16px}' +
-                  'code{background:rgba(0,0,0,0.3);padding:2px 6px;border-radius:4px;font-size:0.9em}' +
-                  'a{color:#eab308}</style></head><body>' +
-                  '<div class="card"><h1>Galay — Gas sampai Overlay</h1>' +
-                  '<p>✅ Build berhasil dan sudah ter-deploy ke Cloudflare Pages!</p>' +
-                  '<p>⚠️ Catatan: Galay menggunakan <strong>Next.js API Routes</strong> dengan ' +
-                  '<strong>Prisma SQLite + bcrypt</strong> yang membutuhkan Node.js runtime. ' +
-                  'Cloudflare Pages (edge runtime) tidak mendukung fitur ini secara native.</p>' +
-                  '<p>Untuk production deployment dengan full functionality, silakan:</p>' +
-                  '<ul><li>Deploy ke <strong>Vercel</strong> (gratis, Node.js native) — connect repo dari GitHub, atau</li>' +
-                  '<li>Deploy ke <strong>Cloudflare Workers</strong> dengan D1 database (butuh adapter tambahan), atau</li>' +
-                  '<li>Run <code>bun run dev</code> di local untuk development</li></ul>' +
-                  '<p style="margin-top:24px;font-size:0.85em;opacity:0.7">Repository: <a href="https://github.com/synclicen/Galay">github.com/synclicen/Galay</a></p>' +
-                  '</div></body></html>',
-                  { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-                );
-              }
-              return new Response('Not Found', { status: 404 });
-            }
-          };
-          WORKER_EOF
-          echo "✅ Pages bundle ready:"
-          ls pages-bundle/ | head -10
-
-      - name: Publish to Cloudflare Pages
-        id: publish
-        uses: cloudflare/pages-action@v1
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          projectName: galay
-          directory: pages-bundle
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          command: deploy
 
       - name: Deployment URL
         if: success()
         run: |
-          echo "🎉 Galay deployed successfully!"
-          echo "URL: ${{ steps.publish.outputs.url }}"
-
-      - name: Helpful guidance on failure
-        if: failure()
-        run: |
-          echo "::warning::Build succeeded. Deployment step failed."
+          echo "🎉 Galay deployed successfully to Cloudflare Workers!"
+          echo "URL: https://galay.synclicen.workers.dev"
+          echo "D1 Database: galay-db (8a4b8a68-fd7b-4f37-8ff2-a2a8c9d27027)"
           echo ""
-          echo "=========================================="
-          echo "  Galay — Deployment Fix Guide"
-          echo "=========================================="
-          echo ""
-          echo "The Next.js build completed successfully (your code is production-ready)."
-          echo "The Cloudflare deployment failed because the API token provided does"
-          echo "not have permission to manage Cloudflare Pages."
-          echo ""
-          echo "── OPTION 1 — Connect repo via Cloudflare Dashboard (EASIEST) ──"
-          echo "  1. Go to: https://dash.cloudflare.com"
-          echo "  2. Workers & Pages → Create → Pages → Connect to Git"
-          echo "  3. Select GitHub → Authorize → Select 'synclicen/Galay'"
-          echo "  4. Configure build:"
-          echo "     - Build command:    bun run build"
-          echo "     - Build output dir: .next"
-          echo "  5. Add Environment Variables:"
-          echo "     - DATABASE_URL           = file:./db/galay-prod.db"
-          echo "     - GALAY_SESSION_SECRET   = (any random 32+ char string)"
-          echo "     - NODE_ENV               = production"
-          echo "  6. Click 'Save and Deploy'"
-          echo "  7. Cloudflare will auto-deploy on every push to main"
-          echo ""
-          echo "── OPTION 2 — Update GitHub Secret with new token ──"
-          echo "  1. Go to: https://dash.cloudflare.com/profile/api-tokens"
-          echo "  2. Click 'Create Token' → 'Edit Cloudflare Workers' template"
-          echo "  3. Under Permissions, add: Account → Cloudflare Pages → Edit"
-          echo "  4. Generate token"
-          echo "  5. Go to: https://github.com/synclicen/Galay/settings/secrets/actions"
-          echo "  6. Update CLOUDFLARE_API_TOKEN with the new token"
-          echo "  7. Re-run the workflow: https://github.com/synclicen/Galay/actions"
-          echo ""
-          echo "=========================================="
-          exit 1
+          echo "First-time setup: POST https://galay.synclicen.workers.dev/api/seed"
+          echo "Login: admin@galay.local / GalayAdmin2026!"
