@@ -1,0 +1,243 @@
+// Galay Prisma Schema
+// Sistem auto-edit video: 15 cut, multi-platform, branded overlay, free music library.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============ USERS & ACCESS ============
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  username        String   @unique
+  name            String
+  passwordHash    String
+  role            String   @default("editor") // super_admin | editor | viewer
+  status          String   @default("active") // active | suspended | pending
+  phone           String?
+  avatar          String?
+  storageQuotaGb  Int      @default(50)
+  mustChangePwd   Boolean  @default(true)
+  lastLoginAt     DateTime?
+  failedLogins    Int      @default(0)
+  lockedUntil     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  createdBy       String?  // Super Admin who created this user
+
+  // Relations
+  projects        Project[]
+  brandAssignments BrandAssignment[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+
+  @@index([role])
+  @@index([status])
+}
+
+model BrandAssignment {
+  id        String   @id @default(cuid())
+  userId    String
+  brandId   String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand     Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, brandId])
+}
+
+// ============ CLIENTS & BRANDS ============
+
+model Brand {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  logoUrl     String?
+  color       String?
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  overlays    Overlay[]
+  musicTracks MusicTrack[]
+  projects    Project[]
+  assignments BrandAssignment[]
+}
+
+model Overlay {
+  id          String   @id @default(cuid())
+  brandId     String
+  platform    String   // tiktok | reels | shorts | igfeed | youtube
+  name        String
+  fileUrl     String
+  fileSize    Int?
+  width       Int?
+  height      Int?
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  brand       Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, platform])
+  @@index([brandId])
+}
+
+// ============ PROJECTS ============
+
+model Project {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  ownerId       String
+  brandId       String
+  durationSec   Int      // 15, 30, 45, 60, 90, 120, 180
+  cutCount      Int      // derived from duration: durationSec / 2
+  platform      String   // tiktok | reels | shorts | igfeed | youtube
+  template      String   // highlight | story
+  uploadMode    String   // segmented | free
+  status        String   @default("stage_1_create")
+  // stage_1_create | stage_2_upload | stage_3_preclean | stage_4_review
+  // stage_5_music | stage_6_autoedit | stage_7_export | completed | archived
+
+  musicTrackId  String?
+  overlayId     String?
+
+  // Relations
+  musicTrack    MusicTrack? @relation(fields: [musicTrackId], references: [id], onDelete: SetNull)
+
+  // Stage progress
+  stageProgressJson String? // JSON of stage completion data
+
+  // Auto-edit result
+  finalVideoUrl   String?
+  finalDurationMs Int?
+  hookClipId      String?
+
+  // Export info
+  exportFormatsJson String? // JSON of export formats
+  autoUploadJson    String? // JSON of platform upload statuses
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  completedAt   DateTime?
+
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  brand         Brand    @relation(fields: [brandId], references: [id])
+  clips         Clip[]
+  auditLogs     AuditLog[]
+
+  @@index([ownerId])
+  @@index([brandId])
+  @@index([status])
+}
+
+model Clip {
+  id            String   @id @default(cuid())
+  projectId     String
+  bucket        String?  // setup | build | payoff (null if free mode)
+  order         Int      @default(0)
+  fileName      String
+  fileUrl       String?
+  fileSize      Int?
+  durationMs    Int?
+  width         Int?
+  height        Int?
+
+  // Pre-clean results
+  rawStartMs    Int?
+  rawEndMs      Int?
+  cleanStartMs  Int?
+  cleanEndMs    Int?
+  qualityScore  Float?
+  flaggedIssues String?  // JSON: ["shake", "blur", "noise"]
+  status        String   @default("uploaded") // uploaded | cleaned | reviewed | rejected | selected
+
+  // Auto-edit selection
+  selectedStartMs Int?
+  selectedEndMs   Int?
+  finalScore      Float?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([bucket])
+}
+
+// ============ MUSIC LIBRARY ============
+
+model MusicTrack {
+  id            String   @id @default(cuid())
+  title         String
+  artist        String?
+  brandId       String?  // null = library global, set = exclusive to brand
+  source        String   // platform_native | pixabay | mixkit | fma_cc0 | yt_audio
+  mood          String   // energetic | uplifting | chill | cinematic | emotional | tense | playful
+  bpm           Int
+  durationSec   Int
+  energyCurve   String   // build-up | drop-driven | steady | wave
+  fileUrl       String?
+  previewUrl    String?
+  attribution   String?
+  licenseType   String
+  commercialUse Boolean  @default(true)
+  status        String   @default("active")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  brand         Brand?   @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  projects      Project[]
+
+  @@index([brandId])
+  @@index([mood])
+  @@index([source])
+}
+
+// ============ AUDIT LOG ============
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String   // create_user | create_project | export | upload | etc.
+  category  String   // auth | project | admin | export | music | overlay
+  detail    String?
+  ip        String?
+  userAgent String?
+  metadata  String?  // JSON
+  createdAt DateTime @default(now())
+
+  projectId String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// ============ NOTIFICATIONS ============
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   // info | success | warning | error
+  title     String
+  message   String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}

@@ -1,0 +1,18 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "galay"
+main = ".open-next/worker.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[vars]
+NODE_ENV = "production"
+
+# Use D1 (Cloudflare's SQLite) for production database
+[[d1_databases]]
+binding = "DB"
+database_name = "galay-db"
+database_id = "local"

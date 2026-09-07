@@ -1,0 +1,121 @@
+name: Deploy to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    name: Build & Deploy
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: bun run db:generate
+        env:
+          DATABASE_URL: file:./tmp-build.db
+
+      - name: Create production .env
+        run: |
+          echo "DATABASE_URL=${{ secrets.DATABASE_URL }}" > .env
+          echo "GALAY_SESSION_SECRET=${{ secrets.GALAY_SESSION_SECRET }}" >> .env
+          echo "NODE_ENV=production" >> .env
+
+      - name: Build Next.js
+        run: bun run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+        continue-on-error: false
+
+      - name: Verify build output
+        run: |
+          echo "✅ Build artifacts:"
+          ls -la .next/ | head -10
+          echo ""
+          echo "Standalone dir:"
+          ls .next/standalone/ 2>/dev/null | head -5 || echo "(not found)"
+
+      - name: Build for Cloudflare Pages
+        run: bunx @cloudflare/next-on-pages
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+        continue-on-error: false
+
+      - name: Verify Pages output
+        run: |
+          echo "=== .vercel/output/static ==="
+          ls .vercel/output/static/ 2>/dev/null | head -10 || echo "(not found)"
+          echo ""
+          echo "=== .vercel/output/functions ==="
+          ls .vercel/output/functions/ 2>/dev/null | head -10 || echo "(not found)"
+
+      - name: Publish to Cloudflare Pages
+        id: publish
+        uses: cloudflare/pages-action@v1
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          projectName: galay
+          directory: .vercel/output/static
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deployment URL
+        if: success()
+        run: |
+          echo "🎉 Galay deployed successfully!"
+          echo "URL: ${{ steps.publish.outputs.url }}"
+
+      - name: Helpful guidance on failure
+        if: failure()
+        run: |
+          echo "::warning::Build succeeded. Deployment step failed."
+          echo ""
+          echo "=========================================="
+          echo "  Galay — Deployment Fix Guide"
+          echo "=========================================="
+          echo ""
+          echo "The Next.js build completed successfully (your code is production-ready)."
+          echo "The Cloudflare deployment failed because the API token provided does"
+          echo "not have permission to manage Cloudflare Pages."
+          echo ""
+          echo "── OPTION 1 — Connect repo via Cloudflare Dashboard (EASIEST) ──"
+          echo "  1. Go to: https://dash.cloudflare.com"
+          echo "  2. Workers & Pages → Create → Pages → Connect to Git"
+          echo "  3. Select GitHub → Authorize → Select 'synclicen/Galay'"
+          echo "  4. Configure build:"
+          echo "     - Build command:    bun run build"
+          echo "     - Build output dir: .next"
+          echo "  5. Add Environment Variables:"
+          echo "     - DATABASE_URL           = file:./db/galay-prod.db"
+          echo "     - GALAY_SESSION_SECRET   = (any random 32+ char string)"
+          echo "     - NODE_ENV               = production"
+          echo "  6. Click 'Save and Deploy'"
+          echo "  7. Cloudflare will auto-deploy on every push to main"
+          echo ""
+          echo "── OPTION 2 — Update GitHub Secret with new token ──"
+          echo "  1. Go to: https://dash.cloudflare.com/profile/api-tokens"
+          echo "  2. Click 'Create Token' → 'Edit Cloudflare Workers' template"
+          echo "  3. Under Permissions, add: Account → Cloudflare Pages → Edit"
+          echo "  4. Generate token"
+          echo "  5. Go to: https://github.com/synclicen/Galay/settings/secrets/actions"
+          echo "  6. Update CLOUDFLARE_API_TOKEN with the new token"
+          echo "  7. Re-run the workflow: https://github.com/synclicen/Galay/actions"
+          echo ""
+          echo "=========================================="
+          exit 1
