@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser, logAction } from "@/lib/galay/auth";
-import { calculateCuts } from "@/lib/galay/constants";
+import {
+  calculateCuts,
+  DURATION_PRESETS,
+  PLATFORMS,
+  TEMPLATES,
+  UPLOAD_MODES,
+} from "@/lib/galay/constants";
 
 // GET /api/projects — list user's projects (super_admin sees all)
 export async function GET() {
@@ -36,13 +42,56 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { name, description, brandId, durationSec, platform, template, uploadMode } =
       body;
-    if (!name || !brandId || !durationSec || !platform || !template || !uploadMode) {
+
+    // --- Validation ---
+    if (!name || typeof name !== "string" || name.trim().length === 0) {
+      return NextResponse.json({ error: "Nama project wajib diisi" }, { status: 400 });
+    }
+    if (!brandId || typeof brandId !== "string") {
+      return NextResponse.json({ error: "Brand wajib dipilih" }, { status: 400 });
+    }
+    const duration = parseInt(durationSec, 10);
+    if (!Number.isFinite(duration)) {
       return NextResponse.json(
-        { error: "Semua field wajib diisi" },
+        { error: "Durasi harus berupa angka" },
         { status: 400 }
       );
     }
-    // Verify brand access
+    if (!DURATION_PRESETS.some((p) => p.value === duration)) {
+      return NextResponse.json(
+        {
+          error: `Durasi tidak valid. Pilihan: ${DURATION_PRESETS.map((p) => p.value).join(", ")} detik`,
+        },
+        { status: 400 }
+      );
+    }
+    if (!PLATFORMS.some((p) => p.id === platform)) {
+      return NextResponse.json(
+        { error: "Platform tidak valid" },
+        { status: 400 }
+      );
+    }
+    if (!TEMPLATES.some((t) => t.id === template)) {
+      return NextResponse.json(
+        { error: "Template tidak valid" },
+        { status: 400 }
+      );
+    }
+    if (!UPLOAD_MODES.some((m) => m.id === uploadMode)) {
+      return NextResponse.json(
+        { error: "Upload mode tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    // Verify brand exists & user has access
+    const brand = await db.brand.findUnique({ where: { id: brandId } });
+    if (!brand) {
+      return NextResponse.json(
+        { error: "Brand tidak ditemukan" },
+        { status: 404 }
+      );
+    }
     if (me.role !== "super_admin") {
       const assigned = await db.brandAssignment.findUnique({
         where: { userId_brandId: { userId: me.id, brandId } },
@@ -54,14 +103,15 @@ export async function POST(req: NextRequest) {
         );
       }
     }
-    const cutCount = calculateCuts(parseInt(durationSec, 10));
+
+    const cutCount = calculateCuts(duration);
     const project = await db.project.create({
       data: {
-        name,
-        description,
+        name: name.trim(),
+        description: description || null,
         ownerId: me.id,
         brandId,
-        durationSec: parseInt(durationSec, 10),
+        durationSec: duration,
         cutCount,
         platform,
         template,
@@ -76,7 +126,7 @@ export async function POST(req: NextRequest) {
       "create_project",
       "project",
       `Project: ${name}`,
-      { projectId: project.id, durationSec, platform, template },
+      { projectId: project.id, durationSec: duration, platform, template },
       project.id
     );
     return NextResponse.json({ project });

@@ -82,14 +82,20 @@ export async function POST(req: NextRequest) {
         createdBy: me.id,
       },
     });
+    // NOTE: Prisma createMany() is not supported by the D1 adapter.
+    // We use individual create() calls in a loop instead.
     if (Array.isArray(brandIds) && brandIds.length > 0) {
-      await db.brandAssignment.createMany({
-        data: brandIds.map((brandId: string) => ({
-          userId: user.id,
-          brandId,
-        })),
-        skipDuplicates: true,
-      });
+      for (const brandId of brandIds) {
+        // Check for existing assignment (skipDuplicates equivalent)
+        const existing = await db.brandAssignment.findUnique({
+          where: { userId_brandId: { userId: user.id, brandId } },
+        });
+        if (!existing) {
+          await db.brandAssignment.create({
+            data: { userId: user.id, brandId },
+          });
+        }
+      }
     }
     await logAction(
       me.id,

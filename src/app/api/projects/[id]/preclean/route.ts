@@ -46,19 +46,35 @@ async function cleanClip(clipId: string) {
   const rand = pseudoRandom(seed);
 
   // Simulate raw duration: 4000-7000ms
-  const rawDuration = clip.durationMs || Math.floor(4000 + rand() * 3000);
+  // NOTE: If clip has invalid durationMs (e.g. negative from legacy data),
+  // fall back to default range. Validation at upload prevents this for new clips.
+  let rawDuration = clip.durationMs && clip.durationMs > 1000
+    ? clip.durationMs
+    : Math.floor(4000 + rand() * 3000);
+  // Clamp to sane bounds
+  rawDuration = Math.max(1000, Math.min(rawDuration, 600000));
   const rawStartMs = 0;
   const rawEndMs = rawDuration;
 
-  // Pre-roll excess: 800-1800ms (will be trimmed)
-  const preRollExcess = Math.floor(800 + rand() * 1000);
-  // Post-roll excess: 800-1500ms
-  const postRollExcess = Math.floor(800 + rand() * 700);
+  // Pre-roll excess: 800-1800ms (will be trimmed) — capped at 30% of raw duration
+  const preRollExcess = Math.min(
+    Math.floor(800 + rand() * 1000),
+    Math.floor(rawDuration * 0.3)
+  );
+  // Post-roll excess: 800-1500ms — capped at 30% of raw duration
+  const postRollExcess = Math.min(
+    Math.floor(800 + rand() * 700),
+    Math.floor(rawDuration * 0.3)
+  );
 
-  // Clean region
-  const cleanStartMs = rawStartMs + preRollExcess;
-  const cleanEndMs = rawEndMs - postRollExcess;
-  const cleanDuration = cleanEndMs - cleanStartMs;
+  // Clean region — guaranteed to be within [rawStartMs, rawEndMs]
+  const cleanStartMs = Math.max(rawStartMs, rawStartMs + preRollExcess);
+  const cleanEndMs = Math.min(rawEndMs, rawEndMs - postRollExcess);
+  // Ensure cleanEnd > cleanStart (minimum 200ms usable region)
+  const safeCleanEnd = cleanEndMs > cleanStartMs + 200
+    ? cleanEndMs
+    : cleanStartMs + 200;
+  const cleanDuration = safeCleanEnd - cleanStartMs;
 
   // Quality score (deterministic, 0-100)
   const qualityScore = Math.round(45 + rand() * 50);
@@ -82,14 +98,14 @@ async function cleanClip(clipId: string) {
       rawStartMs,
       rawEndMs,
       cleanStartMs,
-      cleanEndMs,
+      cleanEndMs: safeCleanEnd,
       qualityScore,
       flaggedIssues: JSON.stringify(flaggedIssues),
       status,
     },
   });
 
-  return { cleanStartMs, cleanEndMs, qualityScore, flaggedIssues, status };
+  return { cleanStartMs, cleanEndMs: safeCleanEnd, qualityScore, flaggedIssues, status };
 }
 
 // POST /api/projects/[id]/preclean — run pre-clean on all clips

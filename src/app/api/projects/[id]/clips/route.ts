@@ -18,6 +18,14 @@ export async function POST(
     if (me.role !== "super_admin" && project.ownerId !== me.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    if (project.status !== "stage_2_upload") {
+      return NextResponse.json(
+        {
+          error: `Project sudah di stage ${project.status}. Tidak bisa upload clip lagi.`,
+        },
+        { status: 400 }
+      );
+    }
     const body = await req.json();
     const { clips } = body as {
       clips: Array<{
@@ -32,6 +40,39 @@ export async function POST(
     };
     if (!Array.isArray(clips) || clips.length === 0) {
       return NextResponse.json({ error: "clips array wajib" }, { status: 400 });
+    }
+    // Validate each clip
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      if (!c.fileName || typeof c.fileName !== "string" || c.fileName.trim().length === 0) {
+        return NextResponse.json(
+          { error: `Clip #${i + 1}: fileName wajib diisi` },
+          { status: 400 }
+        );
+      }
+      // bucket must be valid for project's upload mode
+      if (project.uploadMode === "segmented") {
+        if (!["setup", "build", "payoff"].includes(c.bucket || "")) {
+          return NextResponse.json(
+            {
+              error: `Clip #${i + 1}: bucket harus salah satu dari setup/build/payoff (mode segmented)`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+      // durationMs validation — must be positive if provided
+      if (c.durationMs !== undefined && c.durationMs !== null) {
+        const dur = Number(c.durationMs);
+        if (!Number.isFinite(dur) || dur <= 0 || dur > 600000) {
+          return NextResponse.json(
+            {
+              error: `Clip #${i + 1}: durationMs harus antara 1ms dan 600000ms (10 menit)`,
+            },
+            { status: 400 }
+          );
+        }
+      }
     }
     // Check cut count limits
     const existing = await db.clip.count({ where: { projectId: id } });
@@ -52,7 +93,7 @@ export async function POST(
           projectId: id,
           bucket: c.bucket || null,
           order: existing + i,
-          fileName: c.fileName,
+          fileName: c.fileName.trim(),
           fileUrl: c.fileUrl || null,
           fileSize: c.fileSize || null,
           durationMs: c.durationMs || null,

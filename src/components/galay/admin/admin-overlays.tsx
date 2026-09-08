@@ -79,6 +79,10 @@ export function AdminOverlays() {
       toast.error("Pilih brand dan isi nama overlay");
       return;
     }
+    if (!form.fileUrl) {
+      toast.error("File URL wajib diisi");
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch("/api/overlays", {
@@ -96,9 +100,16 @@ export function AdminOverlays() {
         toast.error(data.error || "Gagal simpan");
         return;
       }
-      toast.success("Overlay disimpan!");
-      setForm({ ...form, name: "", fileUrl: "" });
-      load();
+      toast.success(`Overlay "${form.name}" disimpan untuk ${form.platform}!`);
+      setForm({
+        platform: "tiktok",
+        name: "",
+        fileUrl: "",
+        width: 1080,
+        height: 1920,
+      });
+      // Wait for load to complete before re-enabling save
+      await load();
     } catch {
       toast.error("Koneksi gagal");
     } finally {
