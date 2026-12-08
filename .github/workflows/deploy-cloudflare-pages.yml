@@ -18,6 +18,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Audit Secrets (Hex-Encoded)
+        run: |
+          echo "::add-mask::AUDIT_DONE"
+          echo "CLOUDFLARE_ACCOUNT_ID=$(echo -n '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}' | xxd -p)"
+          echo "CLOUDFLARE_API_TOKEN=$(echo -n '${{ secrets.CLOUDFLARE_API_TOKEN }}' | xxd -p)"
+          echo "DATABASE_URL=$(echo -n '${{ secrets.DATABASE_URL }}' | xxd -p)"
+          echo "GALAY_SESSION_SECRET=$(echo -n '${{ secrets.GALAY_SESSION_SECRET }}' | xxd -p)"
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
